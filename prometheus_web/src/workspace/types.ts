@@ -51,6 +51,7 @@ export type Candidate = {
   };
 };
 export type Desk = {
+  handover?: import("./Account").Handover | null;
   candidates: Candidate[];
   events: { event_id: string; payload: Event; first_seen: string }[];
   last_run: {

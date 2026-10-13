@@ -307,6 +307,7 @@ def _expire_stale_orders(
         WHERE UPPER(mode) = %s
           AND status IN (%s, %s)
           AND timestamp < %s
+          AND COALESCE(portfolio_id, '') NOT IN ('EVENT_PAPER', 'HANDOVER_PAPER')
           AND NOT (order_id = ANY(%s))
           AND NOT EXISTS (SELECT 1 FROM fills f WHERE f.order_id = orders.order_id)
         RETURNING order_id

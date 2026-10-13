@@ -202,7 +202,9 @@ class Store:
         trades = self.query("""SELECT strategy,count(*) AS closed_trades,count(DISTINCT event_id) AS event_groups,
             sum((payload->>'net_pnl')::float) AS pnl_after_recorded_fees_and_estimated_borrow
             FROM event_desk_candidates WHERE state='CLOSED' GROUP BY strategy""")
+        from .handover import load
         return {
+            "handover": load(self, "handover"),
             "candidates": candidates,
             "events": events,
             "last_run": runs[0] if runs else None,

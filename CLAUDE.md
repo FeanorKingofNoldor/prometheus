@@ -134,8 +134,15 @@ daemon lane, using the shared IBKR exclusivity token and client 18. PostgreSQL
 transaction advisory locking also fences manual ticks. `PROMETHEUS_EVENT_PAPER_ENABLED=1`
 enables entries; turning it off retains observations and exits. The broker adapter
 requires port 4002 and a configured, connected DU paper account. There is no live route.
-The legacy execution halt stays set; the wheel entry switch is off. Existing unrelated
-broker positions are not liquidated or adopted by the event book.
+The legacy execution halt stays set; the wheel entry switch is off. The operator authorized retiring the previous wheel holdings on 2026-10-13.
+`event_desk/handover.py` persists an explicitly armed contract manifest, closes
+legacy stocks during their regular exchange sessions, holds short puts through expiry,
+and closes bounded assignment shares. Existing event exits continue; entries pause
+until broker-confirmed clearance. No live-account route exists. Unknown holdings,
+ambiguous submissions and ownership mismatches block entries for review.
+`event_desk_account` stores the handover and current broker account snapshot.
+Arm once with `handover.arm(db, session)` while holding the daemon IBKR lane idle.
+The runner handles subsequent execution under its normal exclusivity and DB lock.
 
 Input is fresh, timestamped structural claims joined to their source articles. Repeated
 subject/predicate/object claims share a seven-day event group. Identical quoted evidence
@@ -153,11 +160,15 @@ Quotes must have valid bid/ask, a <=40bp spread and recent receipt; delayed IBKR
 explicitly labelled and never substituted with EOD closes. Entries require recent USD
 history with >=$5m average daily turnover; shorts also require broker borrow availability.
 
-The paper book is $50k, with $25k gross, $5k per position, $10k per event group, eight
-positions maximum, and $100 initial stop risk per trade. Continuation uses 2%/4% stop/target
+Before handover, the paper book is $50k, with $25k gross, $5k per position,
+$10k per event group and $100 initial stop risk per trade. After handover, broker NLV
+is the sizing equity: 50% gross, 10% per position, 20% per event group, 0.2% initial
+stop risk per trade, and eight positions maximum. Idle capital stays cash. The
+drawdown limit is 5% of the lesser of activation NLV and current NLV. Existing
+trade plans stay fixed; new trades use the new policy. Continuation uses 2%/4% stop/target
 and a 72h timeout; reversal uses 1.5%/3% and 24h. Exit checks run during the US regular
-session; these are software stops, so overnight gaps can exceed the planned loss. A $2.5k
-book drawdown blocks entries and exits existing event positions when quotes are available.
+session; these are software stops, so overnight gaps can exceed the planned loss. A 5%
+book drawdown (initially $2.5k before account takeover) blocks entries and exits existing event positions when quotes are available.
 Orders use persisted intents and deterministic refs. Entries use IOC limits; exits use
 market orders for the broker-confirmed owned quantity. Time and invalidation exits do not
 require a price feed; price stops require an observable quote. Intelligence/history outages

@@ -317,9 +317,9 @@ function Summary({ q }: { q: DeskQuery }) {
         note="Includes orders awaiting reconciliation"
       />
       <Metric
-        label="Paper allocation"
+        label={d?.handover?.state === "ACTIVE" ? "Account sizing equity" : "Transition budget"}
         value={money(policy?.book_usd)}
-        note={`Gross limit ${money(policy?.max_gross)}`}
+        note={`${d?.handover?.state === "ACTIVE" ? "Account controlled" : "Legacy handover pending"} · gross limit ${money(policy?.max_gross)}`}
       />
       <Metric
         label="Completed event groups"
@@ -375,6 +375,7 @@ function Overview({ q }: { q: DeskQuery }) {
       />
       <QueryState query={q} />
       <ScannerNotice q={q} />
+      {d?.handover && <div className="notice"><p><strong>{words(d.handover.state)}</strong>: {d.handover.reason}. <Link to="/account">View account handover →</Link></p></div>}
       <Summary q={q} />
       <section className="hero">
         <div>
@@ -389,7 +390,9 @@ function Overview({ q }: { q: DeskQuery }) {
             {run ? words(run.payload.market_state) : "Awaiting scanner"}
           </Badge>
           <h2>
-            {run?.payload.paper_entries_enabled
+            {d?.handover && d.handover.state !== "ACTIVE"
+              ? "Retiring the old portfolio. Existing trades remain managed."
+              : run?.payload.paper_entries_enabled
               ? "Watching for the next qualified setup."
               : "Observe first. Trade when enabled."}
           </h2>
@@ -1070,7 +1073,7 @@ function Method({ q }: { q: DeskQuery }) {
         </Panel>
         <Panel title="Current risk policy" body>
           {[
-            ["Paper allocation", money(p?.book_usd)],
+            ["Sizing equity", money(p?.book_usd)],
             ["Maximum gross exposure", money(p?.max_gross)],
             ["Per-position cap", money(p?.max_position)],
             ["Per-event cap", money(p?.max_event)],
@@ -1108,7 +1111,8 @@ function Method({ q }: { q: DeskQuery }) {
             <p>
               IBKR paper account. Entries use IOC limit orders, exits use market
               orders in the US session. Software stops cannot guarantee a
-              maximum loss. Existing unrelated holdings are kept separate.
+              maximum loss. The handover retires legacy holdings before new entries
+              resume with account-based sizing.
             </p>
           </div>
           <div className="method">

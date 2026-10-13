@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 from psycopg2.extras import Json
 
+from . import handover
 from .model import PORTFOLIO, Policy, entry_signal, stable_id, trade_plan
 from .storage import Store
 
@@ -415,9 +416,14 @@ def run_tick(db, *, now=None, session_factory=None):
             if not cursor.fetchone()[0]:
                 return {"skipped": "Another event tick is active"}
             try:
+                saved_transition = handover.load(store, "handover")
+                saved_snapshot = handover.load(store, "snapshot")
+                policy = handover.account_policy(
+                    saved_transition, saved_snapshot["net_liquidation_value"] if saved_snapshot else 0
+                )
                 summary = {
                     "mode": "PAPER",
-                    "policy": asdict(Policy()),
+                    "policy": asdict(policy),
                     "status": "RUNNING",
                     "paper_entries_enabled": os.environ.get("PROMETHEUS_EVENT_PAPER_ENABLED") == "1",
                 }
@@ -431,16 +437,30 @@ def run_tick(db, *, now=None, session_factory=None):
                 if market_state == MarketState.SESSION:
                     with (session_factory or PaperSession)() as session:
                         session.reconcile(db)
+                        handover_ready = True
+                        try:
+                            snapshot, owned, transition = handover.capture(store, session, utcnow())
+                            if transition:
+                                transition = handover.advance(store, session, transition, snapshot, owned, utcnow())
+                                summary["handover"] = transition["state"]
+                                handover_ready = transition["state"] == "ACTIVE"
+                                policy = handover.account_policy(transition, snapshot["net_liquidation_value"])
+                                if transition["state"] == "REVIEW":
+                                    summary["handover_error"] = transition["reason"]
+                        except Exception as exc:
+                            handover_ready = False
+                            summary["handover_error"] = f"Account handover unavailable: {type(exc).__name__}: {str(exc)[:300]}"
+                        summary["policy"] = asdict(policy)
                         summary.update(
                             process(
                                 store,
                                 session,
                                 utcnow(),
-                                Policy(),
-                                allow_entries=summary["paper_entries_enabled"] and not summary.get("ingestion_error"),
+                                policy,
+                                allow_entries=summary["paper_entries_enabled"] and not summary.get("ingestion_error") and handover_ready,
                             )
                         )
-                summary["error"] = summary.get("ingestion_error") or summary.get("liquidity_error")
+                summary["error"] = summary.get("ingestion_error") or summary.get("liquidity_error") or summary.get("handover_error")
                 summary["status"] = "DEGRADED" if summary["error"] else "OK"
                 store.query(
                     "UPDATE event_desk_runs SET completed_at=%s,payload=%s WHERE started_at=%s",

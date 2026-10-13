@@ -418,6 +418,7 @@ def test_intelligence_failure_disables_entries_but_keeps_exit_processing(monkeyp
     store = Mock()
     store.ingest.side_effect = ValueError("Malformed upstream event")
     monkeypatch.setattr(runner, "Store", lambda db: store)
+    monkeypatch.setattr(runner.handover, "load", lambda *args: None)
     monkeypatch.setattr(runner, "current_graph", lambda: Mock())
     monkeypatch.setattr(market_state, "get_market_state", lambda *args: market_state.MarketState.SESSION)
     process = Mock(return_value={"submissions": 0})
