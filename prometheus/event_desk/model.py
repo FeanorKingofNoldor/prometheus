@@ -3,9 +3,11 @@ from __future__ import annotations
 import hashlib
 import math
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, time
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
+NEW_YORK = ZoneInfo("America/New_York")
 VERSION = "event-v1"
 PORTFOLIO = "EVENT_PAPER"
 STRATEGIES = ("CONTINUATION", "REVERSAL")
@@ -60,7 +62,12 @@ class Quote:
             and self.market_data_type in (1, 3)
             and 0 <= (now - self.observed_at).total_seconds() <= 120
             and (self.ask - self.bid) / self.mid * 10000 <= max_spread_bps
+            and not self.shows_pre_open(now)
         )
+
+    def shows_pre_open(self, now: datetime):
+        # A 15-minute delayed feed still shows the pre-open book after the bell.
+        return self.market_data_type == 3 and time(9, 30) <= now.astimezone(NEW_YORK).time() < time(9, 46)
 
     def payload(self):
         return {

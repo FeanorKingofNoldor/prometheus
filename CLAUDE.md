@@ -157,7 +157,8 @@ in the hypothesized direction and at least 0.1% excess over SPY. Reversal requir
 contradicted evidence, a 1.5% observed reaction and a 0.3% pullback. These are versioned
 starting hypotheses, not optimized thresholds. Both strategies retain their own results.
 Quotes must have valid bid/ask, a <=40bp spread and recent receipt; delayed IBKR feeds are
-explicitly labelled and never substituted with EOD closes. Entries require recent USD
+explicitly labelled and never substituted with EOD closes. Delayed quotes are invalid 09:30–09:46 ET
+(they still show the pre-open book), so price stops/targets/entries wait; time exits do not. Entries require recent USD
 history with >=$5m average daily turnover; shorts also require broker borrow availability.
 
 Before handover, the paper book is $50k, with $25k gross, $5k per position,
@@ -173,7 +174,9 @@ Orders use persisted intents and deterministic refs. Entries use IOC limits; exi
 market orders for the broker-confirmed owned quantity. Time and invalidation exits do not
 require a price feed; price stops require an observable quote. Intelligence/history outages
 block new entries but keep exit management running. Ambiguous submissions
-block entries and require reconciliation; they are never blindly retried. Partial fills
+block entries and require reconciliation; they are never blindly retried. A prior-session order
+the broker no longer reports is marked CANCELLED only when broker holdings match the fill ledger.
+`IbkrClientImpl` forwards `Order.tif` (before 2026-10-22 it was dropped, so "IOC" entries rested as DAY). Partial fills
 and broker positions determine owned exit quantities.
 
 Tables: `event_desk_events`, `_candidates`, `_marks`, `_outcomes`, `_runs` (migration 0109).

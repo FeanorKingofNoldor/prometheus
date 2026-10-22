@@ -330,6 +330,26 @@ class TestIbkrOrderQuantityValidation:
         # Should not raise
         ib_order = client._create_ib_order(order)
         assert ib_order is not None
+        assert ib_order.tif == "DAY"
+
+    def test_time_in_force_reaches_broker_order(self, monkeypatch):
+        mod = _load_ibkr_module(monkeypatch)
+        from prometheus.execution.broker_interface import OrderTimeInForce
+
+        client = mod.IbkrClientImpl(config=mod.IbkrConnectionConfig(), mapper=mod.InstrumentMapper())
+        order = mod.Order(
+            order_id="test-004",
+            instrument_id="AAPL.US",
+            side=mod.OrderSide.BUY,
+            order_type=mod.OrderType.LIMIT,
+            quantity=10,
+            limit_price=100,
+            tif=OrderTimeInForce.IOC,
+        )
+        assert client._create_ib_order(order).tif == "IOC"
+        order.tif = OrderTimeInForce.GTD
+        with pytest.raises(ValueError, match="GTD"):
+            client._create_ib_order(order)
 
 
 # ---------------------------------------------------------------------------

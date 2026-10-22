@@ -151,6 +151,15 @@ class Store:
                     True,
                 )
 
+    def expire_order(self, oid, reason):
+        self.query(
+            """UPDATE orders SET status='CANCELLED',metadata=metadata || %s
+            WHERE order_id=%s AND portfolio_id='EVENT_PAPER' AND mode='PAPER'
+              AND status NOT IN ('FILLED','CANCELLED','REJECTED')""",
+            (Json({"expired_by": "event_desk", "expiry_reason": reason}), oid),
+            True,
+        )
+
     def order_rows(self, cid):
         return self.query(
             "SELECT * FROM orders WHERE portfolio_id='EVENT_PAPER' AND mode='PAPER' AND metadata->>'candidate_id'=%s ORDER BY timestamp",

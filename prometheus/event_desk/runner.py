@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from psycopg2.extras import Json
 
 from . import handover
-from .model import PORTFOLIO, Policy, entry_signal, stable_id, trade_plan
+from .model import NEW_YORK, PORTFOLIO, Policy, entry_signal, stable_id, trade_plan
 from .storage import Store
 
 TERMINAL = {"FILLED", "CANCELLED", "REJECTED"}
@@ -109,6 +109,36 @@ def lifecycle(c, fills, orders, broker_states, now, policy):
         c.update(state="OPEN", reason="Managing broker-confirmed position")
     elif orders:
         c.update(state="NO_FILL", reason="Entry completed without a fill")
+
+
+def expire_prior_session_orders(store, candidates, states, positions, now):
+    """Close out DAY/IOC orders from an earlier session that the broker no longer reports.
+
+    Such an order cannot still be working. It is only treated as expired when broker
+    holdings match this candidate's fill ledger, so a lost execution stays in review.
+    """
+    today = now.astimezone(NEW_YORK).date()
+    for c in candidates:
+        if c["state"] not in ACTIVE:
+            continue
+        orders = store.order_rows(c["candidate_id"])
+        stale = [
+            o
+            for o in orders
+            if o["status"] not in TERMINAL
+            and o["order_id"] not in states
+            and parsed(o["timestamp"]).astimezone(NEW_YORK).date() < today
+        ]
+        if not stale:
+            continue
+        fills = store.fills(c["candidate_id"])
+        owned = sum(float(f["quantity"]) * (1 if f["leg"] == "ENTRY" else -1) for f in fills)
+        side = c["payload"].get("plan", {}).get("side", 0)
+        held = getattr(positions.get(c["instrument_id"]), "quantity", 0)
+        if abs(side * owned - held) > 1e-6:
+            continue
+        for o in stale:
+            store.expire_order(o["order_id"], "Prior-session order absent at broker; holdings match fill ledger")
 
 
 def observe(store, c, quote, benchmark, now):
@@ -218,6 +248,8 @@ def process(store, session, now, policy, allow_entries=True):
     candidates = store.candidates(False)
     states = session.order_states()
     store.sync_order_states(states)
+    positions = session.positions()
+    expire_prior_session_orders(store, candidates, states, positions, now)
     for c in candidates:
         if c["state"] in ACTIVE or (c["state"] == "CLOSED" and now - c["updated_at"] < timedelta(days=7)):
             lifecycle(c, store.fills(c["candidate_id"]), store.order_rows(c["candidate_id"]), states, now, policy)
@@ -251,7 +283,6 @@ def process(store, session, now, policy, allow_entries=True):
         liquid = set()
         liquidity_error = f"Liquidity history unavailable: {type(exc).__name__}"
     benchmark = quotes.get("SPY.US")
-    positions = session.positions()
     gross = sum(
         max(
             c["payload"].get("remaining_quantity", 0),
@@ -313,6 +344,7 @@ def process(store, session, now, policy, allow_entries=True):
             )
             if reason:
                 p["exit_reason"] = reason
+                p["exit_quote"] = q.payload() if px is not None else None
                 submit_leg(
                     store,
                     session,

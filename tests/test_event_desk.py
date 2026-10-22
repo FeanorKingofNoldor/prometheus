@@ -98,6 +98,14 @@ def test_quote_freshness_spread_and_delayed_feed():
         assert not q.valid(NOW)
 
 
+def test_delayed_feed_is_not_trusted_while_it_still_shows_the_pre_open_book():
+    bell = datetime(2026, 10, 21, 13, 40, tzinfo=timezone.utc)  # 09:40 New York
+    assert not Quote(100, 100.1, bell, 3).valid(bell)
+    assert Quote(100, 100.1, bell, 1).valid(bell)
+    later = bell + timedelta(minutes=6)
+    assert Quote(100, 100.1, later, 3).valid(later)
+
+
 def test_trade_plan_caps_risk_and_charges_borrow_for_short():
     q = Quote(100, 100.1, NOW, 1)
     long = trade_plan("CONTINUATION", 1, q)
@@ -257,6 +265,11 @@ class MemoryStore:
             if o["order_id"] in states:
                 o["status"] = states[o["order_id"]]
 
+    def expire_order(self, oid, reason):
+        for o in self.orders:
+            if o["order_id"] == oid:
+                o["status"] = "CANCELLED"
+
 
 def watcher(cid="a", instrument="X.US"):
     return {
@@ -379,6 +392,40 @@ def test_pending_entry_reserves_budget_and_blocks_other_entries(monkeypatch):
     assert result["gross_reserved"] == 1000
     assert result["submissions"] == 0
     assert b["reason"] == "Unresolved order blocks new entries"
+
+
+@pytest.mark.parametrize("held, expected", [(0, "NO_FILL"), (10, "REVIEW")])
+def test_prior_session_order_unknown_to_broker_expires_only_when_holdings_match(monkeypatch, held, expected):
+    from prometheus.event_desk import runner
+
+    a = candidate()
+    a.update(state="REVIEW", created_at=NOW, updated_at=NOW, first_seen=NOW, event={})
+    b = watcher("b", "Y.US")
+    store = MemoryStore([a, b])
+    yesterday = NOW - timedelta(days=1)
+    store.orders = [{**order("SUBMITTED"), "timestamp": yesterday, "metadata": {"candidate_id": "a", "event_leg": "ENTRY"}}]
+    monkeypatch.setattr(runner, "utcnow", lambda: NOW)
+    session = SimpleNamespace(
+        order_states=lambda: {},
+        positions=lambda: {"X.US": SimpleNamespace(quantity=held)},
+        quotes=lambda ids: {s: Quote(99.95, 100.05, NOW, 3) for s in ids},
+    )
+    runner.process(store, session, NOW, Policy(), allow_entries=False)
+    assert a["state"] == expected
+    assert store.orders[0]["status"] == ("CANCELLED" if expected == "NO_FILL" else "SUBMITTED")
+
+
+def test_same_session_order_unknown_to_broker_is_not_expired(monkeypatch):
+    from prometheus.event_desk import runner
+
+    a = candidate()
+    a.update(created_at=NOW, updated_at=NOW, first_seen=NOW, event={})
+    store = MemoryStore([a])
+    store.orders = [{**order("SUBMITTED"), "metadata": {"candidate_id": "a", "event_leg": "ENTRY"}}]
+    monkeypatch.setattr(runner, "utcnow", lambda: NOW + timedelta(minutes=20))
+    session = SimpleNamespace(order_states=lambda: {}, positions=lambda: {}, quotes=lambda ids: {})
+    runner.process(store, session, NOW + timedelta(minutes=20), Policy(), allow_entries=False)
+    assert store.orders[0]["status"] == "SUBMITTED" and a["state"] == "REVIEW"
 
 
 def test_live_gateway_cannot_be_used_by_paper_session(monkeypatch):

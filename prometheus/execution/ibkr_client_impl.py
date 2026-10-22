@@ -22,7 +22,15 @@ from typing import Any, Dict, List, Optional
 
 from apatheon.core.logging import get_logger
 
-from prometheus.execution.broker_interface import Fill, Order, OrderSide, OrderStatus, OrderType, Position
+from prometheus.execution.broker_interface import (
+    Fill,
+    Order,
+    OrderSide,
+    OrderStatus,
+    OrderTimeInForce,
+    OrderType,
+    Position,
+)
 from prometheus.execution.connection_manager import DualConnectionManager
 from prometheus.execution.ib_compat import (
     IB,
@@ -613,6 +621,12 @@ class IbkrClientImpl(IbkrClient):
         else:
             # MARKET order (default)
             ib_order = MarketOrder(action, order.quantity)
+
+        # GTD needs an expiry the Order model does not carry; never let it
+        # silently degrade to the IBKR default (DAY).
+        if order.tif == OrderTimeInForce.GTD:
+            raise ValueError(f"GTD order {order.order_id} is not supported (no expiry field)")
+        ib_order.tif = OrderTimeInForce(order.tif).value
 
         # Store Prometheus order_id in order ref for tracking
         ib_order.orderRef = order.order_id
