@@ -368,6 +368,11 @@ def run_compound_pressure_scan(
 
     for upstream in upstream_iter:
         targets_scanned += 1
+        not_computed = getattr(upstream, "not_computed", None)
+        if not_computed:
+            # No score exists for this target today; a stored 0.0 would read as calm.
+            logger.info("[compound] no reading for %s: %s", getattr(upstream, "target_entity", None), not_computed)
+            continue
         try:
             target = getattr(upstream, "target_entity", None)
             if isinstance(target, tuple) and len(target) == 2:

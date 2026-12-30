@@ -98,6 +98,33 @@ def test_moderate_persists_without_decision(patched) -> None:
     assert len(res.high_or_above) == 0
 
 
+def test_a_target_that_could_not_be_computed_is_not_stored_as_calm(patched) -> None:
+    storage, meta = patched
+
+    @dataclass
+    class _NotComputed:
+        target_entity: tuple[str, str] = ("SOVEREIGN", "IRN")
+        lookback_days: int = 14
+        total_pressure_points: int = 9
+        pressure_points_moved: int = 0
+        cluster_days: float = 0.0
+        encirclement_score: float | None = None
+        severity: str | None = None
+        not_computed: str | None = "No country score was written in the last 14 days."
+        adversarial_movements: list[Any] = field(default_factory=list)
+        likely_orchestrators: list[Any] = field(default_factory=list)
+
+    res = run_compound_pressure_scan(
+        as_of_date=date(2026, 5, 5),
+        db_manager=_FakeDB(),
+        upstream_results=[_NotComputed(), _FakeAlert(target_entity=("SOVEREIGN", "USA"), severity="MODERATE")],
+    )
+    assert res.targets_scanned == 2
+    assert res.rows_persisted == 1
+    assert [a.target_entity_id for a in storage.upserts] == ["USA"]
+    assert meta.decisions == []
+
+
 def test_handles_string_target(patched) -> None:
     """Some upstream code may return a string 'SOVEREIGN:IRN' instead of a tuple."""
     storage, meta = patched
